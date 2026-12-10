@@ -9,9 +9,12 @@ import com.kz.flatmate.repository.RoommateMatchRepository;
 import jakarta.servlet.http.HttpSession;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 public class FlatmateController {
@@ -27,6 +30,9 @@ public class FlatmateController {
 
     @Autowired
     private RoommateMatchRepository roommateMatchRepository;
+
+    @Value("${flatmate.admin.email:}")
+    private String adminEmail;
 
     @GetMapping("/")
     public String showIndex() {
@@ -164,7 +170,7 @@ public class FlatmateController {
         if (currentUser == null) return java.util.List.of();
 
         return roommateMatchRepository.findAll().stream()
-                .filter(RoommateMatch::isConfirmed)
+                .filter(RoommateMatch::isCohabitationVerified)
                 .flatMap(match -> java.util.stream.Stream.of(match.getUserOneId(), match.getUserTwoId()))
                 .distinct()
                 .toList();
@@ -188,7 +194,9 @@ public class FlatmateController {
         if (currentUser.getId().equals(one)) match.setUserOneConfirmed(true);
         else match.setUserTwoConfirmed(true);
         roommateMatchRepository.save(match);
-        return "redirect:/profile/view/" + id;
+        return match.isConfirmed()
+                ? "redirect:/profile/view/" + id + "?matchConfirmed"
+                : "redirect:/profile/view/" + id;
     }
     
     // Лента матчей (загружает только пустую разметку, а JavaScript скачает данные в фоне)
@@ -202,6 +210,7 @@ public class FlatmateController {
         User freshUser = userRepository.findById(currentUser.getId()).orElse(currentUser);
         session.setAttribute("currentUser", freshUser);
         model.addAttribute("currentUser", freshUser);
+        model.addAttribute("isAdmin", isAdmin(freshUser));
 
         // Панель диалогов слева (Inbox)
         java.util.List<ChatMessage> myMessages = chatMessageRepository.findAll().stream()
@@ -241,6 +250,22 @@ public class FlatmateController {
             model.addAttribute("roommateMatchConfirmed", match != null && match.isConfirmed());
             model.addAttribute("roommateMatchConfirmedByThem", match != null && (currentUser.getId().equals(one)
                     ? match.isUserTwoConfirmed() : match.isUserOneConfirmed()));
+            model.addAttribute("roommateMatchId", match == null ? null : match.getId());
+            if (match != null && match.isConfirmed()) {
+                boolean isOne = currentUser.getId().equals(one);
+                model.addAttribute("kaspiRecipient", "Дания Х.");
+                model.addAttribute("kaspiPhone", "8 705 195 03 18");
+                model.addAttribute("matchPaymentCode", "FM-" + match.getId());
+                model.addAttribute("myPaymentSubmitted", isOne ? match.isUserOnePaymentSubmitted() : match.isUserTwoPaymentSubmitted());
+                model.addAttribute("myPaymentApproved", isOne ? match.isUserOnePaymentApproved() : match.isUserTwoPaymentApproved());
+                model.addAttribute("otherPaymentApproved", isOne ? match.isUserTwoPaymentApproved() : match.isUserOnePaymentApproved());
+                model.addAttribute("bothPaymentsApproved", match.hasBothPaymentsApproved());
+                model.addAttribute("myLivesTogetherConfirmed", isOne ? match.isUserOneLivesTogetherConfirmed() : match.isUserTwoLivesTogetherConfirmed());
+                model.addAttribute("otherLivesTogetherConfirmed", isOne ? match.isUserTwoLivesTogetherConfirmed() : match.isUserOneLivesTogetherConfirmed());
+                model.addAttribute("cohabitationVerified", match.isCohabitationVerified());
+                model.addAttribute("cohabitationSubmitted", match.isCohabitationSubmitted());
+                model.addAttribute("hasCohabitationPhoto", match.getCohabitationProofPhoto() != null && !match.getCohabitationProofPhoto().isBlank());
+            }
         }
 
         if (!currentUser.getId().equals(roommate.getId())) {
@@ -251,6 +276,166 @@ public class FlatmateController {
 
         return "profile-view";
     }
+
+    @PostMapping("/roommate-match/{id}/payment")
+    public String submitMatchPayment(@PathVariable Long id,
+                                     @RequestParam("receipt") MultipartFile receipt,
+                                     @RequestParam("reference") String reference,
+                                     HttpSession session,
+                                     RedirectAttributes redirectAttributes) {
+        User currentUser = (User) session.getAttribute("currentUser");
+        if (currentUser == null) return "redirect:/login";
+        RoommateMatch match = findPairMatch(currentUser.getId(), id);
+        if (match == null || !match.isConfirmed()) return "redirect:/profile/view/" + id;
+        String proof = imageDataUrl(receipt);
+        if (proof == null || reference == null || reference.isBlank() || reference.length() > 100) {
+            redirectAttributes.addFlashAttribute("matchPaymentError", "Загрузите чек (JPG, PNG или WebP, до 5 МБ) и укажите код перевода.");
+            return "redirect:/profile/view/" + id;
+        }
+
+        if (currentUser.getId().equals(match.getUserOneId())) {
+            match.setUserOnePaymentSubmitted(true);
+            match.setUserOnePaymentApproved(false);
+            match.setUserOnePaymentProof(proof);
+            match.setUserOnePaymentReference(reference.trim());
+        } else {
+            match.setUserTwoPaymentSubmitted(true);
+            match.setUserTwoPaymentApproved(false);
+            match.setUserTwoPaymentProof(proof);
+            match.setUserTwoPaymentReference(reference.trim());
+        }
+        roommateMatchRepository.save(match);
+        redirectAttributes.addFlashAttribute("matchPaymentMessage", "Чек отправлен на проверку.");
+        return "redirect:/profile/view/" + id;
+    }
+
+    @PostMapping("/roommate-match/{id}/cohabitation")
+    public String submitCohabitationProof(@PathVariable Long id,
+                                           @RequestParam(name = "livingPhoto", required = false) MultipartFile livingPhoto,
+                                           @RequestParam(name = "confirmLiving", defaultValue = "false") boolean confirmLiving,
+                                           @RequestParam(name = "photoConsent", defaultValue = "false") boolean photoConsent,
+                                           HttpSession session,
+                                           RedirectAttributes redirectAttributes) {
+        User currentUser = (User) session.getAttribute("currentUser");
+        if (currentUser == null) return "redirect:/login";
+        RoommateMatch match = findPairMatch(currentUser.getId(), id);
+        if (match == null || !match.isConfirmed() || !match.hasBothPaymentsApproved()) {
+            return "redirect:/profile/view/" + id;
+        }
+        String newPhoto = livingPhoto == null || livingPhoto.isEmpty() ? null : imageDataUrl(livingPhoto);
+        if (!confirmLiving || !photoConsent || (livingPhoto != null && !livingPhoto.isEmpty() && newPhoto == null)
+                || (match.getCohabitationProofPhoto() == null && newPhoto == null)) {
+            redirectAttributes.addFlashAttribute("cohabitationError", "Подтвердите совместное проживание, согласие на проверку и загрузите общее фото.");
+            return "redirect:/profile/view/" + id;
+        }
+        if (newPhoto != null) match.setCohabitationProofPhoto(newPhoto);
+        if (currentUser.getId().equals(match.getUserOneId())) {
+            match.setUserOneLivesTogetherConfirmed(true);
+            match.setUserOnePhotoConsent(true);
+        } else {
+            match.setUserTwoLivesTogetherConfirmed(true);
+            match.setUserTwoPhotoConsent(true);
+        }
+        roommateMatchRepository.save(match);
+        redirectAttributes.addFlashAttribute("cohabitationMessage", "Подтверждение отправлено. Оно станет проверяемым после согласия обоих.");
+        return "redirect:/profile/view/" + id;
+    }
+
+    @GetMapping("/admin/reviews")
+    public String showAdminReviews(Model model, HttpSession session) {
+        User currentUser = (User) session.getAttribute("currentUser");
+        if (!isAdmin(currentUser)) return "redirect:/matches";
+        java.util.List<RoommateMatch> allMatches = roommateMatchRepository.findAll();
+        model.addAttribute("paymentReviews", allMatches.stream()
+                .filter(m -> (m.isUserOnePaymentSubmitted() && !m.isUserOnePaymentApproved())
+                        || (m.isUserTwoPaymentSubmitted() && !m.isUserTwoPaymentApproved()))
+                .map(this::reviewRow).toList());
+        model.addAttribute("cohabitationReviews", allMatches.stream()
+                .filter(m -> m.isCohabitationSubmitted() && !m.isCohabitationVerified())
+                .map(this::reviewRow).toList());
+        model.addAttribute("cohabitationHistory", allMatches.stream()
+                .filter(RoommateMatch::isCohabitationVerified)
+                .sorted(java.util.Comparator.comparing(RoommateMatch::getCohabitationVerifiedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .map(this::reviewRow).toList());
+        return "admin-reviews";
+    }
+
+    @PostMapping("/admin/reviews/{matchId}/payment/{userId}/{decision}")
+    public String reviewPayment(@PathVariable Long matchId, @PathVariable Long userId,
+                                @PathVariable String decision, HttpSession session) {
+        User currentUser = (User) session.getAttribute("currentUser");
+        if (!isAdmin(currentUser)) return "redirect:/matches";
+        RoommateMatch match = roommateMatchRepository.findById(matchId).orElse(null);
+        if (match == null || (!userId.equals(match.getUserOneId()) && !userId.equals(match.getUserTwoId()))) return "redirect:/admin/reviews";
+        boolean one = userId.equals(match.getUserOneId());
+        boolean submitted = one ? match.isUserOnePaymentSubmitted() : match.isUserTwoPaymentSubmitted();
+        if (!submitted) return "redirect:/admin/reviews";
+        boolean approve = "approve".equals(decision);
+        if (!approve && !"resubmit".equals(decision)) return "redirect:/admin/reviews";
+        if (one) {
+            match.setUserOnePaymentApproved(approve);
+            match.setUserOnePaymentApprovedAt(approve ? java.time.LocalDateTime.now() : null);
+            if (!approve) { match.setUserOnePaymentSubmitted(false); match.setUserOnePaymentProof(null); match.setUserOnePaymentReference(null); }
+        } else {
+            match.setUserTwoPaymentApproved(approve);
+            match.setUserTwoPaymentApprovedAt(approve ? java.time.LocalDateTime.now() : null);
+            if (!approve) { match.setUserTwoPaymentSubmitted(false); match.setUserTwoPaymentProof(null); match.setUserTwoPaymentReference(null); }
+        }
+        roommateMatchRepository.save(match);
+        return "redirect:/admin/reviews";
+    }
+
+    @PostMapping("/admin/reviews/{matchId}/cohabitation/{decision}")
+    public String reviewCohabitation(@PathVariable Long matchId, @PathVariable String decision, HttpSession session) {
+        User currentUser = (User) session.getAttribute("currentUser");
+        if (!isAdmin(currentUser)) return "redirect:/matches";
+        RoommateMatch match = roommateMatchRepository.findById(matchId).orElse(null);
+        if (match == null || !match.isCohabitationSubmitted()) return "redirect:/admin/reviews";
+        if ("approve".equals(decision)) {
+            match.setCohabitationVerified(true);
+            match.setCohabitationVerifiedAt(java.time.LocalDateTime.now());
+        }
+        else if ("resubmit".equals(decision)) {
+            match.setCohabitationVerified(false);
+            match.setCohabitationVerifiedAt(null);
+            match.setCohabitationProofPhoto(null);
+            match.setUserOneLivesTogetherConfirmed(false);
+            match.setUserTwoLivesTogetherConfirmed(false);
+            match.setUserOnePhotoConsent(false);
+            match.setUserTwoPhotoConsent(false);
+        } else return "redirect:/admin/reviews";
+        roommateMatchRepository.save(match);
+        return "redirect:/admin/reviews";
+    }
+
+    private RoommateMatch findPairMatch(Long currentUserId, Long otherUserId) {
+        if (currentUserId.equals(otherUserId)) return null;
+        Long one = Math.min(currentUserId, otherUserId);
+        Long two = Math.max(currentUserId, otherUserId);
+        return roommateMatchRepository.findByUserOneIdAndUserTwoId(one, two).orElse(null);
+    }
+
+    private String imageDataUrl(MultipartFile file) {
+        if (file == null || file.isEmpty() || file.getSize() > 5 * 1024 * 1024) return null;
+        String type = file.getContentType();
+        if (type == null || !java.util.Set.of("image/jpeg", "image/png", "image/webp").contains(type)) return null;
+        try { return "data:" + type + ";base64," + java.util.Base64.getEncoder().encodeToString(file.getBytes()); }
+        catch (java.io.IOException e) { return null; }
+    }
+
+    private boolean isAdmin(User user) {
+        return user != null && adminEmail != null && !adminEmail.isBlank()
+                && user.getEmail() != null && user.getEmail().equalsIgnoreCase(adminEmail.trim());
+    }
+
+    private ReviewRow reviewRow(RoommateMatch match) {
+        User one = userRepository.findById(match.getUserOneId()).orElse(null);
+        User two = userRepository.findById(match.getUserTwoId()).orElse(null);
+        return new ReviewRow(match, one, two);
+    }
+
+    public record ReviewRow(RoommateMatch match, User userOne, User userTwo) {}
 
     // Открытие чата
     @GetMapping("/chat/{id}")

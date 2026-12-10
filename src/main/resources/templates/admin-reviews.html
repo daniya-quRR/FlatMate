@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlatMate — Проверки</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:32px 18px;background:#F6F4EB;color:#171513;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    main{max-width:850px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.top a{color:#295241;text-decoration:none;font-weight:700}
+    h1{font-size:30px;margin:0 0 8px}.intro{color:#77756E;margin:0 0 24px}.section{margin:26px 0}.section h2{font-size:20px;margin:0 0 12px}
+    .review{background:#fff;border:1px solid #E2DFD5;border-radius:18px;padding:20px;margin:12px 0;box-shadow:0 5px 18px rgba(23,21,19,.04)}
+    .pair{font-weight:750;margin-bottom:14px}.item{border-top:1px solid #EFECE3;padding-top:14px;margin-top:14px}.item h3{font-size:15px;margin:0 0 8px}
+    img{display:block;max-width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#F6F4EB;margin:12px 0}
+    .ref{color:#77756E;font-size:13px}.actions{display:flex;gap:10px;margin-top:12px}.actions form{margin:0}
+    button{border:0;border-radius:11px;padding:11px 15px;font-weight:700;cursor:pointer;background:#295241;color:white}button.secondary{background:#EFECE3;color:#514E48}
+    .empty{padding:18px;background:#fff;border-radius:14px;color:#77756E}
+  </style>
+</head>
+<body><main>
+  <div class="top"><a href="/matches">← В ленту</a><span>Админ-проверки</span></div>
+  <h1>Проверка заявок</h1>
+  <p class="intro">Чеки и совместные фото видны только в этом разделе администратора.</p>
+
+  <section class="section">
+    <h2>Переводы Kaspi</h2>
+    <div th:if="${paymentReviews.isEmpty()}" class="empty">Новых чеков нет.</div>
+    <article class="review" th:each="row : ${paymentReviews}">
+      <div class="pair"><span th:text="${row.userOne != null ? row.userOne.name : 'Пользователь'}">Сосед 1</span> · <span th:text="${row.userTwo != null ? row.userTwo.name : 'Пользователь'}">Сосед 2</span></div>
+      <div class="item" th:if="${row.match.userOnePaymentSubmitted and !row.match.userOnePaymentApproved}">
+        <h3 th:text="|Чек ${row.userOne != null ? row.userOne.name : 'соседа'} · 250 ₸|">Чек · 250 ₸</h3>
+        <span class="ref" th:text="|Код перевода: ${row.match.userOnePaymentReference}|">Код</span>
+        <img th:src="${row.match.userOnePaymentProof}" alt="Чек Kaspi">
+        <div class="actions"><form th:action="@{/admin/reviews/{matchId}/payment/{userId}/approve(matchId=${row.match.id},userId=${row.match.userOneId})}" method="post"><button>Подтвердить</button></form>
+          <form th:action="@{/admin/reviews/{matchId}/payment/{userId}/resubmit(matchId=${row.match.id},userId=${row.match.userOneId})}" method="post"><button class="secondary">Попросить чек заново</button></form></div>
+      </div>
+      <div class="item" th:if="${row.match.userTwoPaymentSubmitted and !row.match.userTwoPaymentApproved}">
+        <h3 th:text="|Чек ${row.userTwo != null ? row.userTwo.name : 'соседа'} · 250 ₸|">Чек · 250 ₸</h3>
+        <span class="ref" th:text="|Код перевода: ${row.match.userTwoPaymentReference}|">Код</span>
+        <img th:src="${row.match.userTwoPaymentProof}" alt="Чек Kaspi">
+        <div class="actions"><form th:action="@{/admin/reviews/{matchId}/payment/{userId}/approve(matchId=${row.match.id},userId=${row.match.userTwoId})}" method="post"><button>Подтвердить</button></form>
+          <form th:action="@{/admin/reviews/{matchId}/payment/{userId}/resubmit(matchId=${row.match.id},userId=${row.match.userTwoId})}" method="post"><button class="secondary">Попросить чек заново</button></form></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="section">
+    <h2>Совместное проживание</h2>
+    <div th:if="${cohabitationReviews.isEmpty()}" class="empty">Новых подтверждений проживания нет.</div>
+    <article class="review" th:each="row : ${cohabitationReviews}">
+      <div class="pair"><span th:text="${row.userOne != null ? row.userOne.name : 'Пользователь'}">Сосед 1</span> · <span th:text="${row.userTwo != null ? row.userTwo.name : 'Пользователь'}">Сосед 2</span></div>
+      <p>Оба подтвердили, что живут вместе, и согласились передать фото на проверку.</p>
+      <img th:src="${row.match.cohabitationProofPhoto}" alt="Фото пары для проверки совместного проживания">
+      <div class="actions"><form th:action="@{/admin/reviews/{matchId}/cohabitation/approve(matchId=${row.match.id})}" method="post"><button>Подтвердить проживание</button></form>
+        <form th:action="@{/admin/reviews/{matchId}/cohabitation/resubmit(matchId=${row.match.id})}" method="post"><button class="secondary">Попросить новое фото</button></form></div>
+    </article>
+  </section>
+
+  <section class="section">
+    <h2>История подтверждений</h2>
+    <div th:if="${cohabitationHistory.isEmpty()}" class="empty">Подтверждённых случаев пока нет.</div>
+    <article class="review" th:each="row : ${cohabitationHistory}">
+      <div class="pair"><span th:text="${row.userOne != null ? row.userOne.name : 'Пользователь'}">Сосед 1</span> · <span th:text="${row.userTwo != null ? row.userTwo.name : 'Пользователь'}">Сосед 2</span></div>
+      <p style="color:#295241;font-weight:700;">✓ Совместное проживание проверено</p>
+      <p class="ref" th:if="${row.match.cohabitationVerifiedAt != null}" th:text="${#temporals.format(row.match.cohabitationVerifiedAt, 'dd.MM.yyyy HH:mm')}">Дата проверки</p>
+      <img th:if="${row.match.cohabitationProofPhoto != null}" th:src="${row.match.cohabitationProofPhoto}" alt="Фото, подтверждающее совместное проживание">
+    </article>
+  </section>
+</main></body>
+</html>

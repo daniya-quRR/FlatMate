@@ -609,6 +609,10 @@
                 <span th:text="${session.currentUser.name}">Мой профиль</span>
             </a>
 
+            <a th:if="${isAdmin}" th:href="@{/admin/reviews}" class="profile-btn" style="justify-content:center;">
+                <span>Проверка оплат и фото</span>
+            </a>
+
             <!-- НАСТОЯЩАЯ КНОПКА ВЫХОДА ИЗ АККАУНТА -->
             <a th:href="@{/logout}" class="profile-btn" style="border-color: #FFF0EE; color: #B3402E; justify-content: center;">
                 <span>Выйти из аккаунта</span>
@@ -815,7 +819,7 @@
                     var uni = escapeHtml(roommate.university || "ВУЗ не указан");
                     var score = roommate.compatibility ?? "—";
                     var foundNeighborBadge = confirmedRoommateIds.has(String(roommate.id))
-                        ? '<span style="font-size:11px;color:#295241;font-weight:700;background:#EDF5EF;padding:5px 10px;border-radius:20px;width:fit-content;margin-top:5px;">✓ Уже нашли соседа</span>'
+                        ? '<span style="font-size:11px;color:#295241;font-weight:700;background:#EDF5EF;padding:5px 10px;border-radius:20px;width:fit-content;margin-top:5px;">✓ Нашли соседа · проживание проверено</span>'
                         : '';
 
                     var defaultPhoto = roommate.gender === "male" ? "/avatar-male.svg" : "/avatar-female.svg";

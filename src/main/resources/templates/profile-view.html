@@ -285,10 +285,26 @@
             .score-area { gap: 15px; }
             .compat-title { font-size: 22px; }
         }
+
+        .match-success-overlay { position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:rgba(23,21,19,.48);backdrop-filter:blur(4px); }
+        .match-success-modal { width:min(100%,420px);padding:28px;background:#fff;border-radius:24px;box-shadow:0 24px 70px rgba(0,0,0,.2);text-align:center; }
+        .match-success-icon { width:54px;height:54px;margin:0 auto 14px;border-radius:18px;display:grid;place-items:center;background:#EDF5EF;color:#295241;font-size:28px; }
+        .match-success-modal h2 { margin:0 0 8px;font-size:24px; }
+        .match-success-modal p { margin:0;color:#77756E;font-size:14px;line-height:1.6; }
+        .match-success-modal button { display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:13px;background:#295241;color:white;font:inherit;font-weight:700;cursor:pointer; }
     </style>
 </head>
 
 <body>
+
+<div class="match-success-overlay" th:if="${roommateMatchConfirmed and param.matchConfirmed != null}">
+    <section class="match-success-modal" role="dialog" aria-modal="true" aria-labelledby="matchSuccessTitle">
+        <div class="match-success-icon">✓</div>
+        <h2 id="matchSuccessTitle">Match подтверждён!</h2>
+        <p>Каждый переводит по 250 ₸ через Kaspi. Отметка «Нашли соседа» появится в общей ленте после проверки совместного проживания.</p>
+        <button type="button" onclick="document.querySelector('.match-success-overlay').remove(); document.getElementById('match-payment').scrollIntoView({behavior:'smooth',block:'start'});">Перейти к оплате</button>
+    </section>
+</div>
 
 <header class="navbar">
     <a href="/" class="logo">FlatMate<span style="color:#C6B89B">.</span></a>
@@ -367,8 +383,8 @@
             </a>
 
             <div th:if="${compatibility != null}" style="margin-top:14px; padding:16px; border:1px solid #E2EDE5; border-radius:15px; background:#F5F9F5;">
-                <strong th:if="${roommateMatchConfirmed}" style="color:#295241;">✓ Вы нашли друг друга как соседи</strong>
-                <div th:if="${roommateMatchConfirmed}" style="margin-top:5px; color:#77756E; font-size:13px;">Это подтверждено вами обоими.</div>
+                <strong th:if="${roommateMatchConfirmed and !cohabitationVerified}" style="color:#295241;">✓ Match подтверждён вами обоими</strong>
+                <div th:if="${roommateMatchConfirmed and !cohabitationVerified}" style="margin-top:5px; color:#77756E; font-size:13px;">Публичная отметка появится после проверки совместного проживания администратором.</div>
 
                 <div th:if="${!roommateMatchConfirmed}" style="font-size:13px; color:#55534F; line-height:1.5;">
                     <strong>Уже договорились жить вместе?</strong>
@@ -383,6 +399,58 @@
                     </button>
                 </form>
             </div>
+
+            <section id="match-payment" th:if="${roommateMatchConfirmed}" style="margin-top:14px;padding:18px;border:1px solid #E2DFD5;border-radius:16px;background:#FBFAF6;scroll-margin-top:20px;">
+                <h2 style="font-size:17px;margin:0 0 8px;">Оплата Match</h2>
+                <p style="margin:0 0 12px;color:#706B63;font-size:13px;line-height:1.6;">Комиссия — 500 ₸ за пару, по 250 ₸ с каждого. Переведите свою часть через Kaspi. Подтверждение чека проверяется вручную.</p>
+                <div style="padding:13px;background:white;border-radius:12px;border:1px solid #E2DFD5;font-size:14px;line-height:1.8;">
+                    Получатель: <strong th:text="${kaspiRecipient}">Дания Х.</strong><br>
+                    Kaspi: <strong th:text="${kaspiPhone}">8 705 195 03 18</strong><br>
+                    Сумма: <strong>250 ₸</strong><br>
+                    Код для комментария: <strong th:text="${matchPaymentCode}">FM-1</strong>
+                </div>
+                <p th:if="${myPaymentApproved}" style="margin:12px 0 0;color:#295241;font-weight:700;font-size:13px;">✓ Ваш перевод проверен</p>
+                <p th:if="${myPaymentSubmitted and !myPaymentApproved}" style="margin:12px 0 0;color:#7A5A12;font-size:13px;">Чек на проверке.</p>
+                <p th:if="${otherPaymentApproved}" style="margin:6px 0 0;color:#295241;font-size:13px;">Перевод соседа проверен.</p>
+                <form th:if="${!myPaymentSubmitted}" th:action="@{/roommate-match/{id}/payment(id=${profileUser.id})}" method="post" enctype="multipart/form-data" style="display:grid;gap:10px;margin-top:14px;">
+                    <label style="font-size:13px;color:#514E48;">Код/номер операции из Kaspi
+                        <input name="reference" required maxlength="100" style="width:100%;margin-top:5px;padding:11px;border:1px solid #E2DFD5;border-radius:10px;">
+                    </label>
+                    <label style="font-size:13px;color:#514E48;">Фото или скриншот чека (JPG, PNG, WebP, до 5 МБ)
+                        <input type="file" name="receipt" accept="image/jpeg,image/png,image/webp" required style="display:block;margin-top:7px;">
+                    </label>
+                    <button type="submit" style="padding:12px;border:0;border-radius:11px;background:#295241;color:white;font-weight:700;cursor:pointer;">Отправить чек на проверку</button>
+                </form>
+                <p th:if="${matchPaymentError}" th:text="${matchPaymentError}" style="margin-top:10px;color:#B3402E;font-size:13px;"></p>
+                <p th:if="${matchPaymentMessage}" th:text="${matchPaymentMessage}" style="margin-top:10px;color:#295241;font-size:13px;"></p>
+
+            <div th:if="${bothPaymentsApproved}" style="margin-top:18px;padding:18px;border:1px solid #E2DFD5;border-radius:16px;background:#FFFFFF;">
+                <h2 style="font-size:17px;margin:0 0 8px;">Подтвердить, что вы живёте вместе</h2>
+                <p th:if="${cohabitationVerified}" style="color:#295241;font-weight:700;font-size:14px;">✓ Совместное проживание проверено администратором — вы отмечены как соседи в ленте.</p>
+                <div th:if="${!cohabitationVerified}">
+                    <p style="margin:0 0 12px;color:#706B63;font-size:13px;line-height:1.6;">После переезда оба подтвердите проживание и загрузите совместное фото. Фото увидит только администратор при проверке; оно не появится в профиле.</p>
+                    <p th:if="${hasCohabitationPhoto}" style="margin:0 0 10px;color:#7A5A12;font-size:13px;">Фото уже отправлено. Соседу нужно подтвердить проживание и согласие.</p>
+                    <p th:if="${myLivesTogetherConfirmed and !cohabitationSubmitted}" style="margin:0 0 10px;color:#7A5A12;font-size:13px;">Ваше подтверждение сохранено. Ждём подтверждения соседа.</p>
+                    <p th:if="${cohabitationSubmitted}" style="margin:0 0 10px;color:#7A5A12;font-size:13px;">Оба подтвердили проживание. Фото ожидает проверки.</p>
+                    <form th:if="${!myLivesTogetherConfirmed}" th:action="@{/roommate-match/{id}/cohabitation(id=${profileUser.id})}" method="post" enctype="multipart/form-data" style="display:grid;gap:10px;margin-top:14px;">
+                        <label style="font-size:13px;color:#514E48;">Совместное фото
+                            <input type="file" name="livingPhoto" accept="image/jpeg,image/png,image/webp" style="display:block;margin-top:7px;" th:required="${!hasCohabitationPhoto}">
+                        </label>
+                        <label style="display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.5;color:#514E48;">
+                            <input type="checkbox" name="confirmLiving" value="true" required style="margin-top:2px;">
+                            Подтверждаю, что мы действительно живём вместе.
+                        </label>
+                        <label style="display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.5;color:#514E48;">
+                            <input type="checkbox" name="photoConsent" value="true" required style="margin-top:2px;">
+                            Согласен(на), что фото будет доступно администратору для проверки и храниться до решения.
+                        </label>
+                        <button type="submit" style="padding:12px;border:0;border-radius:11px;background:#295241;color:white;font-weight:700;cursor:pointer;">Отправить подтверждение</button>
+                    </form>
+                    <p th:if="${cohabitationError}" th:text="${cohabitationError}" style="margin-top:10px;color:#B3402E;font-size:13px;"></p>
+                    <p th:if="${cohabitationMessage}" th:text="${cohabitationMessage}" style="margin-top:10px;color:#295241;font-size:13px;"></p>
+                </div>
+            </div>
+            </section>
 
         </section>
 
