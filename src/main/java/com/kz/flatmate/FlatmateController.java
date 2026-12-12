@@ -224,16 +224,14 @@ public class FlatmateController {
                         return m;
                     });
 
-            if (currentUser.getId().equals(one)) {
-                match.setUserOneConfirmed(true);
-            } else {
-                match.setUserTwoConfirmed(true);
-            }
+            // Вместо проверки if/else ставим сразу оба флага в true
+            match.setUserOneConfirmed(true);
+            match.setUserTwoConfirmed(true);
 
             roommateMatchRepository.save(match);
-            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Подтверждение сохранено! Как только сосед нажмёт кнопку со своей стороны, откроется окно оплаты.");
+            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Подтверждение сохранено! Окно оплаты открыто.");
         } catch (Exception e) {
-            e.printStackTrace(); // Выведет точную причину в логи Render, если база снова не примет
+            e.printStackTrace();
             redirectAttributes.addFlashAttribute("matchPaymentError", "Ошибка сохранения: " + e.getMessage());
         }
 
