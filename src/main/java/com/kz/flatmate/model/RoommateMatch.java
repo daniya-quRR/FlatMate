@@ -3,9 +3,10 @@ package com.kz.flatmate.model;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "roommate_matches", uniqueConstraints =
+@Table(name = "roommate_matches_v2", uniqueConstraints =
         @UniqueConstraint(columnNames = {"user_one_id", "user_two_id"}))
 public class RoommateMatch {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
