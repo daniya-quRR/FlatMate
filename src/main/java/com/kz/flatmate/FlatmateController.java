@@ -1,6 +1,7 @@
 package com.kz.flatmate;
 
 import com.kz.flatmate.model.User;
+import com.kz.flatmate.model.UserDTO;
 import com.kz.flatmate.repository.UserRepository;
 import com.kz.flatmate.model.ChatMessage;
 import com.kz.flatmate.repository.ChatMessageRepository;
@@ -142,12 +143,13 @@ public class FlatmateController {
     }
     
     // БЭКЭНД-ОПТИМИЗАЦИЯ: Фоновый JSON эндпоинт для загрузки 60+ пользователей без падения фронтенда
+        // Облегченный и безопасный эндпоинт для быстрой загрузки ленты
     @GetMapping("/api/users")
     @ResponseBody
-    public java.util.List<User> getAllUsersForFeed(HttpSession session) {
+    public java.util.List<UserDTO> getAllUsersForFeed(HttpSession session) {
         User currentUser = (User) session.getAttribute("currentUser");
         if (currentUser == null) {
-            return new java.util.ArrayList<>();
+            return java.util.List.of();
         }
         
         User freshUser = userRepository.findById(currentUser.getId()).orElse(currentUser);
@@ -155,16 +157,16 @@ public class FlatmateController {
         String myGender = freshUser.getGender() != null ? freshUser.getGender() : "female";
         
         return userRepository.findAll().stream()
-            .filter(u -> !u.getId().equals(freshUser.getId())) // Исключаем себя
+            .filter(u -> u.getId() != null && !u.getId().equals(freshUser.getId()))
             .filter(u -> {
                 String userGender = u.getGender() != null ? u.getGender() : "female";
                 String userPref = u.getPreferredGender() != null ? u.getPreferredGender() : "any";
 
-                // Умный фильтр по полу Мужской/Женский
                 if (!"any".equals(myPref) && !myPref.equals(userGender)) return false;
                 if (!"any".equals(userPref) && !userPref.equals(myGender)) return false;
                 return true;
             })
+            .map(UserDTO::new)
             .toList();
     }
 
@@ -174,14 +176,19 @@ public class FlatmateController {
         User currentUser = (User) session.getAttribute("currentUser");
         if (currentUser == null) return java.util.List.of();
 
-        return roommateMatchRepository.findAll().stream()
-                .filter(RoommateMatch::isCohabitationVerified)
-                .flatMap(match -> java.util.stream.Stream.of(match.getUserOneId(), match.getUserTwoId()))
-                .distinct()
-                .toList();
+        try {
+            return roommateMatchRepository.findAll().stream()
+                    .filter(RoommateMatch::isCohabitationVerified)
+                    .flatMap(match -> java.util.stream.Stream.of(match.getUserOneId(), match.getUserTwoId()))
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList();
+        } catch (Exception e) {
+            return java.util.List.of();
+        }
     }
 
-        @PostMapping("/roommate-match/{id}/confirm")
+    @PostMapping("/roommate-match/{id}/confirm")
     public String confirmRoommateMatch(@PathVariable Long id,
                                        HttpSession session,
                                        RedirectAttributes redirectAttributes) {
@@ -213,17 +220,16 @@ public class FlatmateController {
             }
 
             roommateMatchRepository.save(match);
-            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Вы подтвердили совместное проживание! Ждём подтверждения от соседа.");
+            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Вы подтвердили совместное проживание!");
         } catch (Exception e) {
             System.out.println("Ошибка при подтверждении мэтча: " + e.getMessage());
-            redirectAttributes.addFlashAttribute("matchPaymentError", "Не удалось сохранить подтверждение. Попробуйте ещё раз.");
+            redirectAttributes.addFlashAttribute("matchPaymentError", "Не удалось сохранить подтверждение.");
         }
 
         return "redirect:/profile/view/" + id;
     }
 
-    
-    // Лента матчей (загружает только пустую разметку, а JavaScript скачает данные в фоне)
+    // Лента матчей с защитой от null в диалогах
     @GetMapping("/matches")
     public String showMatches(Model model, HttpSession session) {
         User currentUser = (User) session.getAttribute("currentUser");
@@ -236,13 +242,13 @@ public class FlatmateController {
         model.addAttribute("currentUser", freshUser);
         model.addAttribute("isAdmin", isAdmin(freshUser));
 
-        // Панель диалогов слева (Inbox)
-        java.util.List<ChatMessage> myMessages = chatMessageRepository.findAll().stream()
-            .filter(m -> m.getSenderId().equals(freshUser.getId()) || m.getReceiverId().equals(freshUser.getId()))
-            .toList();
         java.util.Set<Long> dialogUserIds = new java.util.HashSet<>();
-        for (ChatMessage m : myMessages) {
-            dialogUserIds.add(m.getSenderId().equals(freshUser.getId()) ? m.getReceiverId() : m.getSenderId());
+        for (ChatMessage m : chatMessageRepository.findAll()) {
+            if (freshUser.getId().equals(m.getSenderId()) && m.getReceiverId() != null) {
+                dialogUserIds.add(m.getReceiverId());
+            } else if (freshUser.getId().equals(m.getReceiverId()) && m.getSenderId() != null) {
+                dialogUserIds.add(m.getSenderId());
+            }
         }
         model.addAttribute("dialogUsers", userRepository.findAllById(dialogUserIds));
 
