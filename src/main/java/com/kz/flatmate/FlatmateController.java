@@ -181,28 +181,47 @@ public class FlatmateController {
                 .toList();
     }
 
-    @PostMapping("/roommate-match/{id}/confirm")
-    public String confirmRoommateMatch(@PathVariable Long id, HttpSession session) {
+        @PostMapping("/roommate-match/{id}/confirm")
+    public String confirmRoommateMatch(@PathVariable Long id,
+                                       HttpSession session,
+                                       RedirectAttributes redirectAttributes) {
         User currentUser = (User) session.getAttribute("currentUser");
-        if (currentUser == null) return "redirect:/login";
-        if (currentUser.getId().equals(id) || !userRepository.existsById(id)) return "redirect:/matches";
+        if (currentUser == null) {
+            return "redirect:/login";
+        }
+        if (currentUser.getId().equals(id)) {
+            return "redirect:/profile/view/" + id;
+        }
 
-        Long one = Math.min(currentUser.getId(), id);
-        Long two = Math.max(currentUser.getId(), id);
-        RoommateMatch match = roommateMatchRepository.findByUserOneIdAndUserTwoId(one, two)
-                .orElseGet(() -> {
-                    RoommateMatch created = new RoommateMatch();
-                    created.setUserOneId(one);
-                    created.setUserTwoId(two);
-                    return created;
-                });
-        if (currentUser.getId().equals(one)) match.setUserOneConfirmed(true);
-        else match.setUserTwoConfirmed(true);
-        roommateMatchRepository.save(match);
-        return match.isConfirmed()
-                ? "redirect:/profile/view/" + id + "?matchConfirmed"
-                : "redirect:/profile/view/" + id;
+        try {
+            Long one = Math.min(currentUser.getId(), id);
+            Long two = Math.max(currentUser.getId(), id);
+
+            RoommateMatch match = roommateMatchRepository
+                    .findByUserOneIdAndUserTwoId(one, two)
+                    .orElseGet(() -> {
+                        RoommateMatch m = new RoommateMatch();
+                        m.setUserOneId(one);
+                        m.setUserTwoId(two);
+                        return m;
+                    });
+
+            if (currentUser.getId().equals(one)) {
+                match.setUserOneConfirmed(true);
+            } else {
+                match.setUserTwoConfirmed(true);
+            }
+
+            roommateMatchRepository.save(match);
+            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Вы подтвердили совместное проживание! Ждём подтверждения от соседа.");
+        } catch (Exception e) {
+            System.out.println("Ошибка при подтверждении мэтча: " + e.getMessage());
+            redirectAttributes.addFlashAttribute("matchPaymentError", "Не удалось сохранить подтверждение. Попробуйте ещё раз.");
+        }
+
+        return "redirect:/profile/view/" + id;
     }
+
     
     // Лента матчей (загружает только пустую разметку, а JavaScript скачает данные в фоне)
     @GetMapping("/matches")
