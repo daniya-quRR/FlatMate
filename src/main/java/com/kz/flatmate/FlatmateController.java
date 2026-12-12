@@ -231,6 +231,7 @@ public class FlatmateController {
     }
 
     // Профиль соседа с анализом совместимости
+        // Профиль соседа с анализом совместимости (защищённый от ошибки 500 на Render)
     @GetMapping("/profile/view/{id}")
     public String viewProfile(@PathVariable Long id, Model model, HttpSession session) {
         User currentUser = (User) session.getAttribute("currentUser");
@@ -245,10 +246,12 @@ public class FlatmateController {
         }
         session.setAttribute("currentUser", currentUser);
 
-        // These flags are also read by the template when viewing one's own profile.
+        // Всегда передаём текущего пользователя и дефолтные флаги в шаблон, чтобы Thymeleaf не падал
+        model.addAttribute("currentUser", currentUser);
         model.addAttribute("roommateMatchConfirmedByMe", false);
         model.addAttribute("roommateMatchConfirmed", false);
         model.addAttribute("roommateMatchConfirmedByThem", false);
+        model.addAttribute("roommateMatchId", null);
         model.addAttribute("myPaymentSubmitted", false);
         model.addAttribute("myPaymentApproved", false);
         model.addAttribute("otherPaymentApproved", false);
@@ -266,42 +269,51 @@ public class FlatmateController {
 
         model.addAttribute("profileUser", roommate);
 
+        // Защищаем работу с таблицей мэтчей на случай сбоев базы на Render
         if (!currentUser.getId().equals(roommate.getId())) {
-            Long one = Math.min(currentUser.getId(), roommate.getId());
-            Long two = Math.max(currentUser.getId(), roommate.getId());
-            RoommateMatch match = roommateMatchRepository.findByUserOneIdAndUserTwoId(one, two).orElse(null);
-            boolean confirmedByMe = match != null && (currentUser.getId().equals(one)
-                    ? match.isUserOneConfirmed() : match.isUserTwoConfirmed());
-            model.addAttribute("roommateMatchConfirmedByMe", confirmedByMe);
-            model.addAttribute("roommateMatchConfirmed", match != null && match.isConfirmed());
-            model.addAttribute("roommateMatchConfirmedByThem", match != null && (currentUser.getId().equals(one)
-                    ? match.isUserTwoConfirmed() : match.isUserOneConfirmed()));
-            model.addAttribute("roommateMatchId", match == null ? null : match.getId());
-            if (match != null && match.isConfirmed()) {
-                boolean isOne = currentUser.getId().equals(one);
-                model.addAttribute("kaspiRecipient", "Дания Х.");
-                model.addAttribute("kaspiPhone", "8 705 195 03 18");
-                model.addAttribute("matchPaymentCode", "FM-" + match.getId());
-                model.addAttribute("myPaymentSubmitted", isOne ? match.isUserOnePaymentSubmitted() : match.isUserTwoPaymentSubmitted());
-                model.addAttribute("myPaymentApproved", isOne ? match.isUserOnePaymentApproved() : match.isUserTwoPaymentApproved());
-                model.addAttribute("otherPaymentApproved", isOne ? match.isUserTwoPaymentApproved() : match.isUserOnePaymentApproved());
-                model.addAttribute("bothPaymentsApproved", match.hasBothPaymentsApproved());
-                model.addAttribute("myLivesTogetherConfirmed", isOne ? match.isUserOneLivesTogetherConfirmed() : match.isUserTwoLivesTogetherConfirmed());
-                model.addAttribute("otherLivesTogetherConfirmed", isOne ? match.isUserTwoLivesTogetherConfirmed() : match.isUserOneLivesTogetherConfirmed());
-                model.addAttribute("cohabitationVerified", match.isCohabitationVerified());
-                model.addAttribute("cohabitationSubmitted", match.isCohabitationSubmitted());
-                model.addAttribute("hasCohabitationPhoto", match.getCohabitationProofPhoto() != null && !match.getCohabitationProofPhoto().isBlank());
+            try {
+                Long one = Math.min(currentUser.getId(), roommate.getId());
+                Long two = Math.max(currentUser.getId(), roommate.getId());
+                RoommateMatch match = roommateMatchRepository.findByUserOneIdAndUserTwoId(one, two).orElse(null);
+                boolean confirmedByMe = match != null && (currentUser.getId().equals(one)
+                        ? match.isUserOneConfirmed() : match.isUserTwoConfirmed());
+                model.addAttribute("roommateMatchConfirmedByMe", confirmedByMe);
+                model.addAttribute("roommateMatchConfirmed", match != null && match.isConfirmed());
+                model.addAttribute("roommateMatchConfirmedByThem", match != null && (currentUser.getId().equals(one)
+                        ? match.isUserTwoConfirmed() : match.isUserOneConfirmed()));
+                model.addAttribute("roommateMatchId", match == null ? null : match.getId());
+                if (match != null && match.isConfirmed()) {
+                    boolean isOne = currentUser.getId().equals(one);
+                    model.addAttribute("kaspiRecipient", "Дания Х.");
+                    model.addAttribute("kaspiPhone", "8 705 195 03 18");
+                    model.addAttribute("matchPaymentCode", "FM-" + match.getId());
+                    model.addAttribute("myPaymentSubmitted", isOne ? match.isUserOnePaymentSubmitted() : match.isUserTwoPaymentSubmitted());
+                    model.addAttribute("myPaymentApproved", isOne ? match.isUserOnePaymentApproved() : match.isUserTwoPaymentApproved());
+                    model.addAttribute("otherPaymentApproved", isOne ? match.isUserTwoPaymentApproved() : match.isUserOnePaymentApproved());
+                    model.addAttribute("bothPaymentsApproved", match.hasBothPaymentsApproved());
+                    model.addAttribute("myLivesTogetherConfirmed", isOne ? match.isUserOneLivesTogetherConfirmed() : match.isUserTwoLivesTogetherConfirmed());
+                    model.addAttribute("otherLivesTogetherConfirmed", isOne ? match.isUserTwoLivesTogetherConfirmed() : match.isUserOneLivesTogetherConfirmed());
+                    model.addAttribute("cohabitationVerified", match.isCohabitationVerified());
+                    model.addAttribute("cohabitationSubmitted", match.isCohabitationSubmitted());
+                    model.addAttribute("hasCohabitationPhoto", match.getCohabitationProofPhoto() != null && !match.getCohabitationProofPhoto().isBlank());
+                }
+            } catch (Exception e) {
+                System.out.println("Ошибка при загрузке мэтча на Render: " + e.getMessage());
             }
-        }
 
-        if (!currentUser.getId().equals(roommate.getId())) {
-            CompatibilityService.Result result = compatibilityService.compare(currentUser, roommate);
-            model.addAttribute("compatibility", result);
-            model.addAttribute("currentUser", currentUser);
+            // Защищаем расчёт совместимости, если у кого-то пустые поля в облачной базе
+            try {
+                CompatibilityService.Result result = compatibilityService.compare(currentUser, roommate);
+                model.addAttribute("compatibility", result);
+            } catch (Exception e) {
+                System.out.println("Ошибка расчёта совместимости: " + e.getMessage());
+            }
         }
 
         return "profile-view";
     }
+
+      
 
     @PostMapping("/roommate-match/{id}/payment")
     public String submitMatchPayment(@PathVariable Long id,
