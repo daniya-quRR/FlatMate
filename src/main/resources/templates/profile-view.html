@@ -392,13 +392,15 @@
                     <div th:if="${roommateMatchConfirmedByMe}" style="margin-top:4px;">Вы отметили это. Ждём подтверждения соседа.</div>
                 </div>
 
-                <form th:if="${!roommateMatchConfirmed and !roommateMatchConfirmedByMe}"
+                                <form th:if="${!roommateMatchConfirmed and !roommateMatchConfirmedByMe}"
                       th:action="@{/roommate-match/{id}/confirm(id=${profileUser.id})}" method="post">
                     <button type="submit" style="width:100%; margin-top:12px; padding:12px; border:0; border-radius:11px; background:#295241; color:white; font-weight:700; cursor:pointer;">
                         Да, мы нашли друг друга
                     </button>
                 </form>
+                <p th:if="${matchPaymentError}" th:text="${matchPaymentError}" style="margin-top:10px;color:#B3402E;font-size:13px;font-weight:700;"></p>
             </div>
+
 
             <section id="match-payment" th:if="${roommateMatchConfirmed}" style="margin-top:14px;padding:18px;border:1px solid #E2DFD5;border-radius:16px;background:#FBFAF6;scroll-margin-top:20px;">
                 <h2 style="font-size:17px;margin:0 0 8px;">Оплата Match</h2>
