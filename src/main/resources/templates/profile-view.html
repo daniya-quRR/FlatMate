@@ -324,7 +324,7 @@
 
            <!-- Если у пользователя есть фото, ставим его на фон, если нет — показываем первую букву -->
 <div class="avatar" 
-     th:style="${profileUser.photo != null && !profileUser.photo.isEmpty()} ? 'background-image: url(' + ${profileUser.photo} + '); background-size: cover; background-position: center; color: transparent;' : ''">
+     th:style="${profileUser.photo != null and !profileUser.photo.isEmpty()} ? |background-image: url('${profileUser.photo}'); background-size: cover; background-position: center; color: transparent;| : ''">
      <img th:if="${profileUser.photo == null || profileUser.photo.isEmpty()}"
           th:src="${profileUser.gender == 'male' ? '/avatar-male.svg' : '/avatar-female.svg'}" alt="Аватар пользователя">
 </div>

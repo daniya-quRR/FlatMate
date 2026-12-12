@@ -5,7 +5,9 @@ import com.kz.flatmate.repository.UserRepository;
 import com.kz.flatmate.model.ChatMessage;
 import com.kz.flatmate.repository.ChatMessageRepository;
 import com.kz.flatmate.model.RoommateMatch;
+import com.kz.flatmate.model.PaymentReceiptReview;
 import com.kz.flatmate.repository.RoommateMatchRepository;
+import com.kz.flatmate.repository.PaymentReceiptReviewRepository;
 import jakarta.servlet.http.HttpSession;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,9 @@ public class FlatmateController {
 
     @Autowired
     private RoommateMatchRepository roommateMatchRepository;
+
+    @Autowired
+    private PaymentReceiptReviewRepository paymentReceiptReviewRepository;
 
     @Value("${flatmate.admin.email:}")
     private String adminEmail;
@@ -233,6 +238,27 @@ public class FlatmateController {
             return "redirect:/login";
         }
 
+        currentUser = userRepository.findById(currentUser.getId()).orElse(null);
+        if (currentUser == null) {
+            session.invalidate();
+            return "redirect:/login";
+        }
+        session.setAttribute("currentUser", currentUser);
+
+        // These flags are also read by the template when viewing one's own profile.
+        model.addAttribute("roommateMatchConfirmedByMe", false);
+        model.addAttribute("roommateMatchConfirmed", false);
+        model.addAttribute("roommateMatchConfirmedByThem", false);
+        model.addAttribute("myPaymentSubmitted", false);
+        model.addAttribute("myPaymentApproved", false);
+        model.addAttribute("otherPaymentApproved", false);
+        model.addAttribute("bothPaymentsApproved", false);
+        model.addAttribute("myLivesTogetherConfirmed", false);
+        model.addAttribute("otherLivesTogetherConfirmed", false);
+        model.addAttribute("cohabitationVerified", false);
+        model.addAttribute("cohabitationSubmitted", false);
+        model.addAttribute("hasCohabitationPhoto", false);
+
         User roommate = userRepository.findById(id).orElse(null);
         if (roommate == null) {
             return "redirect:/matches";
@@ -305,6 +331,14 @@ public class FlatmateController {
             match.setUserTwoPaymentReference(reference.trim());
         }
         roommateMatchRepository.save(match);
+        PaymentReceiptReview receiptReview = new PaymentReceiptReview();
+        receiptReview.setMatchId(match.getId());
+        receiptReview.setUserId(currentUser.getId());
+        receiptReview.setProof(proof);
+        receiptReview.setReference(reference.trim());
+        receiptReview.setSubmittedAt(java.time.LocalDateTime.now());
+        receiptReview.setStatus("PENDING");
+        paymentReceiptReviewRepository.save(receiptReview);
         redirectAttributes.addFlashAttribute("matchPaymentMessage", "Чек отправлен на проверку.");
         return "redirect:/profile/view/" + id;
     }
@@ -346,6 +380,7 @@ public class FlatmateController {
         User currentUser = (User) session.getAttribute("currentUser");
         if (!isAdmin(currentUser)) return "redirect:/matches";
         java.util.List<RoommateMatch> allMatches = roommateMatchRepository.findAll();
+        allMatches.forEach(this::backfillCurrentReceiptsIntoHistory);
         model.addAttribute("paymentReviews", allMatches.stream()
                 .filter(m -> (m.isUserOnePaymentSubmitted() && !m.isUserOnePaymentApproved())
                         || (m.isUserTwoPaymentSubmitted() && !m.isUserTwoPaymentApproved()))
@@ -358,6 +393,8 @@ public class FlatmateController {
                 .sorted(java.util.Comparator.comparing(RoommateMatch::getCohabitationVerifiedAt,
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
                 .map(this::reviewRow).toList());
+        model.addAttribute("paymentHistory", paymentReceiptReviewRepository.findAllByOrderBySubmittedAtDesc().stream()
+                .map(this::paymentHistoryRow).toList());
         return "admin-reviews";
     }
 
@@ -373,6 +410,15 @@ public class FlatmateController {
         if (!submitted) return "redirect:/admin/reviews";
         boolean approve = "approve".equals(decision);
         if (!approve && !"resubmit".equals(decision)) return "redirect:/admin/reviews";
+        PaymentReceiptReview receiptReview = paymentReceiptReviewRepository
+                .findByMatchIdAndUserIdOrderBySubmittedAtDesc(matchId, userId).stream()
+                .filter(review -> "PENDING".equals(review.getStatus()))
+                .findFirst().orElseGet(() -> createLegacyReceiptReview(match, userId, one));
+        if (receiptReview != null) {
+            receiptReview.setStatus(approve ? "APPROVED" : "RESUBMIT_REQUESTED");
+            receiptReview.setReviewedAt(java.time.LocalDateTime.now());
+            paymentReceiptReviewRepository.save(receiptReview);
+        }
         if (one) {
             match.setUserOnePaymentApproved(approve);
             match.setUserOnePaymentApprovedAt(approve ? java.time.LocalDateTime.now() : null);
@@ -430,12 +476,59 @@ public class FlatmateController {
     }
 
     private ReviewRow reviewRow(RoommateMatch match) {
-        User one = userRepository.findById(match.getUserOneId()).orElse(null);
-        User two = userRepository.findById(match.getUserTwoId()).orElse(null);
+        User one = match.getUserOneId() == null ? null : userRepository.findById(match.getUserOneId()).orElse(null);
+        User two = match.getUserTwoId() == null ? null : userRepository.findById(match.getUserTwoId()).orElse(null);
         return new ReviewRow(match, one, two);
     }
 
     public record ReviewRow(RoommateMatch match, User userOne, User userTwo) {}
+
+    private void backfillCurrentReceiptsIntoHistory(RoommateMatch match) {
+        backfillCurrentReceipt(match, match.getUserOneId(), match.getUserOnePaymentProof(),
+                match.getUserOnePaymentReference(), match.isUserOnePaymentApproved(), match.isUserOnePaymentSubmitted());
+        backfillCurrentReceipt(match, match.getUserTwoId(), match.getUserTwoPaymentProof(),
+                match.getUserTwoPaymentReference(), match.isUserTwoPaymentApproved(), match.isUserTwoPaymentSubmitted());
+    }
+
+    private void backfillCurrentReceipt(RoommateMatch match, Long userId, String proof, String reference,
+                                        boolean approved, boolean submitted) {
+        if (userId == null || proof == null || proof.isBlank()) return;
+        boolean alreadyArchived = paymentReceiptReviewRepository
+                .findByMatchIdAndUserIdOrderBySubmittedAtDesc(match.getId(), userId).stream()
+                .anyMatch(review -> java.util.Objects.equals(review.getReference(), reference)
+                        && java.util.Objects.equals(review.getProof(), proof));
+        if (alreadyArchived) return;
+        PaymentReceiptReview history = new PaymentReceiptReview();
+        history.setMatchId(match.getId());
+        history.setUserId(userId);
+        history.setProof(proof);
+        history.setReference(reference);
+        history.setSubmittedAt(java.time.LocalDateTime.now());
+        history.setStatus(approved ? "APPROVED" : submitted ? "PENDING" : "APPROVED");
+        if (approved) history.setReviewedAt(java.time.LocalDateTime.now());
+        paymentReceiptReviewRepository.save(history);
+    }
+
+    private PaymentReceiptReview createLegacyReceiptReview(RoommateMatch match, Long userId, boolean one) {
+        String proof = one ? match.getUserOnePaymentProof() : match.getUserTwoPaymentProof();
+        if (proof == null || proof.isBlank()) return null;
+        PaymentReceiptReview history = new PaymentReceiptReview();
+        history.setMatchId(match.getId());
+        history.setUserId(userId);
+        history.setProof(proof);
+        history.setReference(one ? match.getUserOnePaymentReference() : match.getUserTwoPaymentReference());
+        history.setSubmittedAt(java.time.LocalDateTime.now());
+        history.setStatus("PENDING");
+        return paymentReceiptReviewRepository.save(history);
+    }
+
+    private PaymentHistoryRow paymentHistoryRow(PaymentReceiptReview review) {
+        User user = userRepository.findById(review.getUserId()).orElse(null);
+        RoommateMatch match = roommateMatchRepository.findById(review.getMatchId()).orElse(null);
+        return new PaymentHistoryRow(review, user, match);
+    }
+
+    public record PaymentHistoryRow(PaymentReceiptReview review, User user, RoommateMatch match) {}
 
     // Открытие чата
     @GetMapping("/chat/{id}")

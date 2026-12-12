@@ -44,6 +44,22 @@
   </section>
 
   <section class="section">
+    <h2>История чеков</h2>
+    <div th:if="${paymentHistory.isEmpty()}" class="empty">История чеков появится после первой отправки.</div>
+    <article class="review" th:each="row : ${paymentHistory}">
+      <div class="pair">
+        <span th:text="${row.user != null and row.user.name != null ? row.user.name : 'Пользователь'}">Студент</span>
+        <span th:if="${row.match != null}"> · Match #<span th:text="${row.match.id}">1</span></span>
+      </div>
+      <p class="ref" th:if="${row.review.submittedAt != null}" th:text="|Отправлен: ${#temporals.format(row.review.submittedAt, 'dd.MM.yyyy HH:mm')}|">Дата отправки</p>
+      <p class="ref" th:if="${row.review.reviewedAt != null}" th:text="|Проверен: ${#temporals.format(row.review.reviewedAt, 'dd.MM.yyyy HH:mm')}|">Дата проверки</p>
+      <p><strong>Статус: </strong><span th:text="${row.review.status == 'APPROVED' ? 'Одобрен' : (row.review.status == 'RESUBMIT_REQUESTED' ? 'Запрошен новый чек' : 'Ожидает проверки')}">Статус</span></p>
+      <p class="ref" th:if="${row.review.reference != null and !row.review.reference.isBlank()}" th:text="|Код перевода: ${row.review.reference}|">Код перевода</p>
+      <img th:if="${row.review.proof != null and !row.review.proof.isBlank()}" th:src="${row.review.proof}" alt="Сохранённое фото чека Kaspi">
+    </article>
+  </section>
+
+  <section class="section">
     <h2>Совместное проживание</h2>
     <div th:if="${cohabitationReviews.isEmpty()}" class="empty">Новых подтверждений проживания нет.</div>
     <article class="review" th:each="row : ${cohabitationReviews}">
