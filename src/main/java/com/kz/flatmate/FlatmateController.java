@@ -188,7 +188,7 @@ public class FlatmateController {
         }
     }
 
-    @PostMapping("/roommate-match/{id}/confirm")
+       @PostMapping("/roommate-match/{id}/confirm")
     public String confirmRoommateMatch(@PathVariable Long id,
                                        HttpSession session,
                                        RedirectAttributes redirectAttributes) {
@@ -210,6 +210,17 @@ public class FlatmateController {
                         RoommateMatch m = new RoommateMatch();
                         m.setUserOneId(one);
                         m.setUserTwoId(two);
+                        m.setUserOneConfirmed(false);
+                        m.setUserTwoConfirmed(false);
+                        m.setUserOnePaymentSubmitted(false);
+                        m.setUserTwoPaymentSubmitted(false);
+                        m.setUserOnePaymentApproved(false);
+                        m.setUserTwoPaymentApproved(false);
+                        m.setUserOneLivesTogetherConfirmed(false);
+                        m.setUserTwoLivesTogetherConfirmed(false);
+                        m.setUserOnePhotoConsent(false);
+                        m.setUserTwoPhotoConsent(false);
+                        m.setCohabitationVerified(false);
                         return m;
                     });
 
@@ -220,14 +231,15 @@ public class FlatmateController {
             }
 
             roommateMatchRepository.save(match);
-            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Вы подтвердили совместное проживание!");
+            redirectAttributes.addFlashAttribute("matchPaymentMessage", "Подтверждение сохранено! Как только сосед нажмёт кнопку со своей стороны, откроется окно оплаты.");
         } catch (Exception e) {
-            System.out.println("Ошибка при подтверждении мэтча: " + e.getMessage());
-            redirectAttributes.addFlashAttribute("matchPaymentError", "Не удалось сохранить подтверждение.");
+            e.printStackTrace(); // Выведет точную причину в логи Render, если база снова не примет
+            redirectAttributes.addFlashAttribute("matchPaymentError", "Ошибка сохранения: " + e.getMessage());
         }
 
         return "redirect:/profile/view/" + id;
     }
+
 
     // Лента матчей с защитой от null в диалогах
     @GetMapping("/matches")
